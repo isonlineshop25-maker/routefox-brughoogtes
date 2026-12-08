@@ -1,0 +1,32 @@
+name: Brughoogtes bijwerken
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y osmium-tool
+      - name: Kaart downloaden en filteren
+        run: |
+          G=https://download.geofabrik.de/europe/netherlands
+          curl -fsSL -o nl.poly "$G.poly"
+          curl -fsSL -o nl.osm.pbf "$G-latest.osm.pbf"
+          osmium tags-filter -o filtered.osm nl.osm.pbf \
+            w/maxheight w/maxheight:physical w/maxheight:legal w/maxheight:forward \
+            w/maxheight:backward w/maxheight:conditional \
+            n/maxheight n/maxheight:physical n/maxheight:conditional
+      - run: python3 build.py filtered.osm nl.poly brughoogtes-nl.json.gz 1000
+      - name: Publiceren
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view hoogtes >/dev/null 2>&1 || gh release create hoogtes --title "Brughoogtes Nederland" --notes "Wekelijks bijgewerkt. (c) OpenStreetMap contributors, ODbL 1.0"
+          gh release upload hoogtes brughoogtes-nl.json.gz --clobber
