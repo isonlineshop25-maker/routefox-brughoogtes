@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 355
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 1
       matrix:
         land: ${{ fromJSON(github.event.schedule == '17 3 * * 1' && '["netherlands"]' || '["albania","andorra","austria","belarus","belgium","bosnia-herzegovina","bulgaria","croatia","cyprus","czech-republic","denmark","estonia","finland","france","germany","great-britain","greece","hungary","iceland","ireland-and-northern-ireland","italy","kosovo","latvia","liechtenstein","lithuania","luxembourg","macedonia","malta","moldova","monaco","montenegro","netherlands","norway","poland","portugal","romania","serbia","slovakia","slovenia","spain","sweden","switzerland","turkey","ukraine"]') }}
     steps:
@@ -25,8 +25,8 @@ jobs:
       - name: Kaart downloaden en filteren
         run: |
           G=https://download.geofabrik.de/europe/${{ matrix.land }}
-          curl -fsSL --retry 3 -o land.poly "$G.poly"
-          curl -fsSL --retry 3 -o land.osm.pbf "$G-latest.osm.pbf"
+          curl -fsSL --retry 10 --retry-delay 90 --retry-all-errors -o land.poly "$G.poly"
+          curl -fsSL --retry 10 --retry-delay 90 --retry-all-errors -o land.osm.pbf "$G-latest.osm.pbf"
           osmium tags-filter -o filtered.osm land.osm.pbf \
             w/maxheight w/maxheight:physical w/maxheight:legal w/maxheight:forward \
             w/maxheight:backward w/maxheight:conditional \
