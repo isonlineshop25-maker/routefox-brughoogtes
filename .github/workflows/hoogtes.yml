@@ -3,30 +3,53 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "17 3 * * 1"
+    - cron: "17 3 * * 1"    # elke maandag: Nederland
+    - cron: "41 2 3 * *"    # elke 3e van de maand: heel Europa
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: hoogtes
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        land: ${{ fromJSON(github.event.schedule == '17 3 * * 1' && '["netherlands"]' || '["albania","andorra","austria","belarus","belgium","bosnia-herzegovina","bulgaria","croatia","cyprus","czech-republic","denmark","estonia","finland","france","germany","great-britain","greece","hungary","iceland","ireland-and-northern-ireland","italy","kosovo","latvia","liechtenstein","lithuania","luxembourg","macedonia","malta","moldova","monaco","montenegro","netherlands","norway","poland","portugal","romania","serbia","slovakia","slovenia","spain","sweden","switzerland","turkey","ukraine"]') }}
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y osmium-tool
       - name: Kaart downloaden en filteren
         run: |
-          G=https://download.geofabrik.de/europe/netherlands
-          curl -fsSL -o nl.poly "$G.poly"
-          curl -fsSL -o nl.osm.pbf "$G-latest.osm.pbf"
-          osmium tags-filter -o filtered.osm nl.osm.pbf \
+          G=https://download.geofabrik.de/europe/${{ matrix.land }}
+          curl -fsSL --retry 3 -o land.poly "$G.poly"
+          curl -fsSL --retry 3 -o land.osm.pbf "$G-latest.osm.pbf"
+          osmium tags-filter -o filtered.osm land.osm.pbf \
             w/maxheight w/maxheight:physical w/maxheight:legal w/maxheight:forward \
             w/maxheight:backward w/maxheight:conditional \
             n/maxheight n/maxheight:physical n/maxheight:conditional
-      - run: python3 build.py filtered.osm nl.poly brughoogtes-nl.json.gz 1000
+      - run: python3 build.py filtered.osm land.poly brughoogtes-${{ matrix.land }}.json.gz ${{ matrix.land == 'netherlands' && 1000 || 1 }}
       - name: Publiceren
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view hoogtes >/dev/null 2>&1 || gh release create hoogtes --title "Brughoogtes Nederland" --notes "Wekelijks bijgewerkt. (c) OpenStreetMap contributors, ODbL 1.0"
-          gh release upload hoogtes brughoogtes-nl.json.gz --clobber
+          gh release upload hoogtes brughoogtes-${{ matrix.land }}.json.gz --clobber
+          if [ "${{ matrix.land }}" = netherlands ]; then
+            cp brughoogtes-netherlands.json.gz brughoogtes-nl.json.gz
+            gh release upload hoogtes brughoogtes-nl.json.gz --clobber
+          fi
+  index:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download hoogtes -p 'brughoogtes-*.json.gz' -D files
+          python3 index.py
+          gh release upload hoogtes index.json --clobber
